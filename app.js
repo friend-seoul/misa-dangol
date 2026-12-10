@@ -491,9 +491,10 @@ function setTalkOpen(open) {
   box.hidden = !open; t.setAttribute('aria-expanded', String(open)); t.textContent = open ? '닫기' : '한마디 쓰기 ✎';
   if (open) $('input', box)?.focus();
 }
-$('#talkToggle').onclick = () => setTalkOpen($('#talkForm').hidden);
+if ($('#talkToggle')) $('#talkToggle').onclick = () => setTalkOpen($('#talkForm').hidden);
 async function renderTalk() {
   const box = $('#talkForm'), list = $('#talkList');
+  if (!box || !list) return; // 예전 화면이 캐시된 경우에도 나머지 기능은 동작
   let data;
   try { data = await api('/chats'); }
   catch (x) { list.innerHTML = `<li class="talk-empty">${esc(x.message)}</li>`; return; }
