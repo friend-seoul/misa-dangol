@@ -530,7 +530,7 @@ async function renderTalk() {
     };
   }
   list.innerHTML = data.chats.length ? data.chats.map(c => `<li>${esc(c.text)} <span class="talk-by">(<a href="#/player/${esc(c.member_id)}">${esc(c.name)}</a>)</span> <time datetime="${esc(c.created_at)}">${timeAgo(c.created_at)}</time>${c.mine || meta?.admin ? ` <button class="talk-del" data-del="${esc(c.id)}" aria-label="삭제">×</button>` : ''}</li>`).join('')
-    : '<li class="talk-empty">아직 한마디가 없어요. 첫 이야기를 남겨 주세요.</li>';
+    : `<li class="talk-empty">최근 ${data.days || 7}일 동안 남긴 한마디가 없어요. 첫 이야기를 남겨 주세요.</li>`;
   list.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm('이 한마디를 삭제할까요?')) return;
     try { await api(`/chats/${b.dataset.del}`, { method: 'DELETE' }); renderTalk(); } catch (x) { alert(x.message); }

@@ -177,6 +177,7 @@ dialog .ghost{background:transparent;color:var(--forest);border:1px solid #a8b3a
 .talk{padding:30px 24px 38px;border-top:1px solid #ffffff20;max-width:760px}
 .talk-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid #c1b59a66}
 .talk-head h2{margin:8px 0 0;font-size:20px}
+.talk-sub{display:block;margin-top:4px;font-size:11px;color:#8f9b8c;letter-spacing:.5px}
 .talk-toggle{width:auto;padding:6px 0;background:none;color:#c1b59a;font-size:12px;font-weight:normal;white-space:nowrap}
 #talkForm{padding:4px 0 6px;border-bottom:1px solid #ffffff14}
 .talk .talk-form{margin-top:8px;max-width:none}
