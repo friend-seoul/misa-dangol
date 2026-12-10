@@ -63,7 +63,7 @@ async function router() {
   const isHome = path === '/' || path === '' || path === 'home';
   home.hidden = !isHome; view.hidden = isHome;
   if (!isHome) window.scrollTo(0, 0);
-  if (isHome) { document.title = '미사 단골집 | 전투력 측정기'; return; }
+  if (isHome) { document.title = '미사 단골집 | 전투력 측정기'; renderTalk(); return; }
   view.innerHTML = '<div class="loading">불러오는 중…</div>';
   try {
     let m;
@@ -161,6 +161,7 @@ async function renderPlayer(id) {
     <p class="note">순위는 유효한 18홀 타수의 평균(낮은 순)으로 계산한 단골집 내부 랭킹이며, 코스 난이도 보정은 하지 않습니다. 필드와 스크린은 따로 집계하고 불참은 제외합니다. 같은 평균은 공동 순위이며, 날짜 미상 기록은 시즌 순위에서 빠지고 역대 순위에만 반영됩니다.</p>
   </article>`;
   $('#editBtn').onclick = () => openEdit(d);
+  if (pendingEdit === id) { pendingEdit = null; openEdit(d); }
 }
 
 // 경기별 스코어 그래프 (날짜순, 날짜 미상은 오른쪽에 구분 표시). 축: 위로 갈수록 낮은 타수(좋은 기록)
@@ -474,6 +475,59 @@ async function renderAdmin() {
       ${st.history.map(h => { const r = roundById.get(h.round_id); return `<tr><td style="font-size:11px">${new Date(h.at).toLocaleString('ko-KR')}</td><td>${esc(ACT[h.action] || h.action)}</td><td>${esc(memberById.get(h.member_id)?.name || '-')}</td><td style="font-size:12px">${r ? `${r.date || '?'} ${esc(r.course)}` : '-'}</td><td>${h.old_strokes ?? ''}${h.old_strokes != null && h.new_strokes != null && h.old_strokes !== h.new_strokes ? ' → ' : ''}${h.old_strokes !== h.new_strokes ? (h.new_strokes ?? '') : ''}</td></tr>`; }).join('')}
     </tbody></table></div><p class="note">최근 200건</p>`;
   }
+}
+
+// ───────── 오늘의 한마디 (메인)
+let pendingEdit = null;
+function timeAgo(iso) {
+  const t = new Date(iso), diff = (Date.now() - t) / 1000;
+  if (diff < 60) return '방금';
+  if (diff < 3600) return `${Math.floor(diff / 60)}분 전`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`;
+  return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }).format(t);
+}
+async function renderTalk() {
+  const box = $('#talkForm'), list = $('#talkList');
+  let data;
+  try { data = await api('/chats'); }
+  catch (x) { list.innerHTML = `<li class="talk-empty">${esc(x.message)}</li>`; return; }
+  const me = data.me;
+  if (me && !me.must_change) {
+    box.innerHTML = `<form id="talkPost" class="talk-form"><label for="talkText">${esc(me.name)} 님의 한마디</label>
+      <div class="talk-row"><input id="talkText" maxlength="${data.max}" required placeholder="오늘 하고 싶은 말" autocomplete="off"><button aria-label="남기기">남기기</button></div>
+      <p class="talk-msg" role="status"></p></form>`;
+    $('#talkPost').onsubmit = async e => {
+      e.preventDefault();
+      try { await api('/chats', { method: 'POST', body: { text: $('#talkText').value } }); $('#talkText').value = ''; renderTalk(); }
+      catch (x) { $('.talk-msg', box).textContent = x.message; }
+    };
+  } else if (me) {
+    box.innerHTML = `<p class="talk-msg">${esc(me.name)} 님, 본인 비밀번호를 먼저 정해야 한마디를 남길 수 있어요. <a class="linkbtn" href="#/player/${esc(me.id)}" id="talkSetPw">비밀번호 정하기 →</a></p>`;
+    $('#talkSetPw').onclick = () => { pendingEdit = me.id; };
+  } else {
+    box.innerHTML = `<form id="talkLogin" class="talk-form"><label>본인 확인 후 남길 수 있어요</label>
+      <div class="talk-row"><input id="talkName" required placeholder="이름" autocomplete="off"><input id="talkPw" type="password" required placeholder="비밀번호" autocomplete="current-password"><button>확인</button></div>
+      <p class="talk-msg" role="status">처음이라면 운영진이 공지한 초기 비밀번호로 들어온 뒤 본인 비밀번호를 정하게 됩니다.</p></form>`;
+    $('#talkLogin').onsubmit = async e => {
+      e.preventDefault();
+      const msg = $('.talk-msg', box);
+      try {
+        const { results } = await api(`/search?q=${encodeURIComponent($('#talkName').value.trim())}`);
+        if (!results.length) throw new Error('등록된 회원을 찾을 수 없습니다.');
+        if (results.length > 1) throw new Error('같은 이름의 회원이 있어요. 이름 검색 → 내 프로필의 ‘프로필 수정’에서 본인 확인해 주세요.');
+        const r = await api('/session/member', { method: 'POST', body: { member_id: results[0].id, password: $('#talkPw').value } });
+        await loadMeta();
+        if (r.must_change) { pendingEdit = results[0].id; location.hash = `#/player/${results[0].id}`; return; }
+        renderTalk();
+      } catch (x) { msg.textContent = x.message; }
+    };
+  }
+  list.innerHTML = data.chats.length ? data.chats.map(c => `<li><div class="talk-meta"><a href="#/player/${esc(c.member_id)}">${esc(c.name)}</a><span>${timeAgo(c.created_at)}</span>${c.mine || meta?.admin ? `<button class="talk-del" data-del="${esc(c.id)}" aria-label="삭제">삭제</button>` : ''}</div><p>${esc(c.text)}</p></li>`).join('')
+    : '<li class="talk-empty">아직 한마디가 없어요. 첫 이야기를 남겨 주세요.</li>';
+  list.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('이 한마디를 삭제할까요?')) return;
+    try { await api(`/chats/${b.dataset.del}`, { method: 'DELETE' }); renderTalk(); } catch (x) { alert(x.message); }
+  });
 }
 
 loadMeta().then(router).catch(e => { console.error(e); router(); });
