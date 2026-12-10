@@ -173,22 +173,25 @@ dialog .ghost{background:transparent;color:var(--forest);border:1px solid #a8b3a
   .lb td.r{width:28px}
 }
 
-/* 오늘의 한마디 (메인) */
-.talk{padding:34px 24px 40px;border-top:1px solid #ffffff20;max-width:760px}
-.talk h2{margin-top:12px}
-.talk .talk-form{margin-top:18px;max-width:none}
+/* 오늘의 한마디 (메인) — 한 줄 한마디 목록 */
+.talk{padding:30px 24px 38px;border-top:1px solid #ffffff20;max-width:760px}
+.talk-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid #c1b59a66}
+.talk-head h2{margin:8px 0 0;font-size:20px}
+.talk-toggle{width:auto;padding:6px 0;background:none;color:#c1b59a;font-size:12px;font-weight:normal;white-space:nowrap}
+#talkForm{padding:4px 0 6px;border-bottom:1px solid #ffffff14}
+.talk .talk-form{margin-top:8px;max-width:none}
 .talk-row{display:flex;gap:8px;align-items:stretch}
 .talk-row input{margin:9px 0;min-width:0;flex:1}
 .talk-row button{width:auto;flex:none;margin:9px 0;padding:0 18px;justify-content:center;white-space:nowrap}
-.talk-msg{font-size:12px;color:#c3cec0;line-height:1.6;margin:6px 0 0}
+.talk-msg{font-size:12px;color:#c3cec0;line-height:1.6;margin:4px 0 8px}
 .talk-msg:empty{display:none}
-.talk-list{list-style:none;margin:22px 0 0;padding:0;border-top:1px solid #ffffff20}
-.talk-list li{padding:14px 0;border-bottom:1px solid #ffffff14}
-.talk-meta{display:flex;align-items:center;gap:10px;font-size:12px;color:#b8c4b5}
-.talk-meta a{color:#c1b59a;font-weight:bold}
-.talk-list p{margin:6px 0 0;font-size:15px;line-height:1.55;overflow-wrap:anywhere}
-.talk-del{width:auto;margin-left:auto;padding:4px 8px;background:transparent;color:#b8c4b5;border:1px solid #ffffff30;font-size:11px;font-weight:normal}
+.talk-list{list-style:none;margin:0;padding:0}
+.talk-list li{padding:10px 0;border-bottom:1px dotted #ffffff26;font-size:14px;line-height:1.6;color:#f4f1e8;overflow-wrap:anywhere}
+.talk-by{color:#b8c4b5}
+.talk-by a{color:#c1b59a}
+.talk-list time{font-size:11px;color:#8f9b8c;white-space:nowrap}
+.talk-del{display:inline;width:auto;padding:0 4px;margin-left:2px;background:none;color:#8f9b8c;font-size:14px;font-weight:normal;line-height:1}
 .talk-empty{color:#b8c4b5;font-size:13px}
 @media(max-width:420px){.talk-row:has(#talkPw){flex-wrap:wrap}.talk-row:has(#talkPw) input{flex:1 1 40%}.talk-row:has(#talkPw) button{flex:1 1 100%;padding:14px;margin-top:0}}
 @media(max-width:350px){.talk{padding-left:18px;padding-right:18px}}
-@media(min-width:800px){.talk{padding:56px 6% 64px;max-width:none}.talk-list,.talk .talk-form{max-width:760px}}
+@media(min-width:800px){.talk{padding:48px 6% 60px;max-width:none}.talk-head,#talkForm,.talk-list{max-width:820px}}

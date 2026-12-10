@@ -486,6 +486,12 @@ function timeAgo(iso) {
   if (diff < 86400) return `${Math.floor(diff / 3600)}시간 전`;
   return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }).format(t);
 }
+function setTalkOpen(open) {
+  const box = $('#talkForm'), t = $('#talkToggle');
+  box.hidden = !open; t.setAttribute('aria-expanded', String(open)); t.textContent = open ? '닫기' : '한마디 쓰기 ✎';
+  if (open) $('input', box)?.focus();
+}
+$('#talkToggle').onclick = () => setTalkOpen($('#talkForm').hidden);
 async function renderTalk() {
   const box = $('#talkForm'), list = $('#talkList');
   let data;
@@ -494,11 +500,11 @@ async function renderTalk() {
   const me = data.me;
   if (me && !me.must_change) {
     box.innerHTML = `<form id="talkPost" class="talk-form"><label for="talkText">${esc(me.name)} 님의 한마디</label>
-      <div class="talk-row"><input id="talkText" maxlength="${data.max}" required placeholder="오늘 하고 싶은 말" autocomplete="off"><button aria-label="남기기">남기기</button></div>
+      <div class="talk-row"><input id="talkText" maxlength="${data.max}" required placeholder="한마디로 표현해 봐요" autocomplete="off"><button aria-label="남기기">남기기</button></div>
       <p class="talk-msg" role="status"></p></form>`;
     $('#talkPost').onsubmit = async e => {
       e.preventDefault();
-      try { await api('/chats', { method: 'POST', body: { text: $('#talkText').value } }); $('#talkText').value = ''; renderTalk(); }
+      try { await api('/chats', { method: 'POST', body: { text: $('#talkText').value } }); $('#talkText').value = ''; await renderTalk(); setTalkOpen(false); }
       catch (x) { $('.talk-msg', box).textContent = x.message; }
     };
   } else if (me) {
@@ -518,11 +524,11 @@ async function renderTalk() {
         const r = await api('/session/member', { method: 'POST', body: { member_id: results[0].id, password: $('#talkPw').value } });
         await loadMeta();
         if (r.must_change) { pendingEdit = results[0].id; location.hash = `#/player/${results[0].id}`; return; }
-        renderTalk();
+        await renderTalk(); setTalkOpen(true);
       } catch (x) { msg.textContent = x.message; }
     };
   }
-  list.innerHTML = data.chats.length ? data.chats.map(c => `<li><div class="talk-meta"><a href="#/player/${esc(c.member_id)}">${esc(c.name)}</a><span>${timeAgo(c.created_at)}</span>${c.mine || meta?.admin ? `<button class="talk-del" data-del="${esc(c.id)}" aria-label="삭제">삭제</button>` : ''}</div><p>${esc(c.text)}</p></li>`).join('')
+  list.innerHTML = data.chats.length ? data.chats.map(c => `<li>${esc(c.text)} <span class="talk-by">(<a href="#/player/${esc(c.member_id)}">${esc(c.name)}</a>)</span> <time datetime="${esc(c.created_at)}">${timeAgo(c.created_at)}</time>${c.mine || meta?.admin ? ` <button class="talk-del" data-del="${esc(c.id)}" aria-label="삭제">×</button>` : ''}</li>`).join('')
     : '<li class="talk-empty">아직 한마디가 없어요. 첫 이야기를 남겨 주세요.</li>';
   list.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
     if (!confirm('이 한마디를 삭제할까요?')) return;
