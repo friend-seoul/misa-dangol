@@ -274,7 +274,7 @@ function openEdit(d, mode) {
     $('#pwBtn').onclick = () => openEdit(d, 'password');
   }
   let dirty = false;
-  $('[data-close]', dlg).onclick = () => dlg.close();
+  const closeBtn = $('[data-close]', dlg); if (closeBtn) closeBtn.onclick = () => dlg.close();
   dlg.onclose = () => { if (dirty) renderPlayer(m.id); };
   if (!dlg.open) dlg.showModal();
 }
