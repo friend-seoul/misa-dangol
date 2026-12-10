@@ -193,24 +193,39 @@ function chartSvg(recs) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="경기별 타수 그래프, ${n}경기">${grid.join('')}${line(dated, 0)}${line(undated, dated.length, true)}${dots}${yrs.join('')}${sep}<text x="${W - R}" y="${H - 3}" text-anchor="end" font-size="8.5" fill="#74816e">위로 갈수록 좋은 기록(낮은 타수)</text></svg>`;
 }
 
-// ───────── 프로필 수정 (일회성 코드로 본인 확인 → 사진/MBTI/한 줄 소개)
-function openEdit(d) {
+// ───────── 프로필 수정 (비밀번호로 본인 확인 → 첫 로그인 시 본인 비밀번호 설정 → 사진/MBTI/한 줄 소개)
+const pwInput = (id, label, ac) => `<label for="${id}">${label}</label><input id="${id}" type="password" required minlength="4" maxlength="64" autocomplete="${ac}">`;
+function openEdit(d, mode) {
   const dlg = $('#editDialog'), m = d.member;
+  const reopen = async () => { await loadMeta(); const fresh = await viewApi(`/members/${m.id}`); renderPlayer(m.id); openEdit(fresh); };
   if (!d.can_edit) {
     dlg.innerHTML = `<div class="eyebrow" style="color:#74816e">PROFILE EDIT</div><h2>본인 확인</h2>
-      <p>프로필은 본인만 수정할 수 있습니다. 운영진에게 받은 <b>${esc(m.name)}</b> 님의 일회성 수정 코드를 입력해 주세요. 한 번 확인하면 이 기기에서 90일 동안 유지됩니다.</p>
-      <form class="dlg-form" id="codeForm"><label for="editCode">수정 코드</label><input id="editCode" required autocomplete="one-time-code" placeholder="예: ABCD-2345" autocapitalize="characters">
-      <p class="dlg-err" role="alert"></p><button>확인 <span>→</span></button><button type="button" class="ghost" data-close>닫기</button></form>`;
+      <p><b>${esc(m.name)}</b> 님의 비밀번호를 입력해 주세요. 처음이라면 운영진이 공지한 <b>초기 비밀번호</b>를 입력한 뒤 본인 비밀번호로 바꾸게 됩니다. 한 번 확인하면 이 기기에서 90일 동안 유지됩니다.</p>
+      <form class="dlg-form" id="codeForm">${pwInput('editPw', '비밀번호', 'current-password')}
+      <p class="dlg-err" role="alert"></p><button>확인 <span>→</span></button><button type="button" class="ghost" data-close>닫기</button></form>
+      <p class="hint">비밀번호를 잊었다면 운영진에게 초기화를 요청하세요.</p>`;
     $('#codeForm').onsubmit = async e => {
       e.preventDefault();
-      try {
-        await api('/session/member', { method: 'POST', body: { member_id: m.id, code: $('#editCode').value } });
-        await loadMeta();
-        const fresh = await viewApi(`/members/${m.id}`);
-        renderPlayer(m.id);
-        openEdit(fresh); // 다이얼로그를 닫지 않고 내용만 수정 폼으로 교체
-      } catch (x) { $('.dlg-err', dlg).textContent = x.message; }
+      try { await api('/session/member', { method: 'POST', body: { member_id: m.id, password: $('#editPw').value } }); await reopen(); }
+      catch (x) { $('.dlg-err', dlg).textContent = x.message; }
     };
+  } else if (d.must_change || mode === 'password') {
+    const first = d.must_change;
+    dlg.innerHTML = `<div class="eyebrow" style="color:#74816e">PASSWORD</div><h2>${first ? '본인 비밀번호 정하기' : '비밀번호 변경'}</h2>
+      ${first ? `<p>초기 비밀번호로 확인되었습니다. 다른 사람이 수정하지 못하도록 <b>${esc(m.name)}</b> 님만 아는 비밀번호로 바꿔 주세요. 다음부터는 이 비밀번호로 들어옵니다.</p>` : ''}
+      <form class="dlg-form" id="pwForm">${first ? '' : pwInput('curPw', '현재 비밀번호', 'current-password')}
+        ${pwInput('newPw', '새 비밀번호 (4자 이상)', 'new-password')}${pwInput('newPw2', '새 비밀번호 확인', 'new-password')}
+        <p class="dlg-err" role="alert"></p><button>저장하기 <span>✓</span></button>
+        ${first ? '<button type="button" class="ghost" id="logoutBtn">나중에 하기 (본인 확인 해제)</button>' : '<button type="button" class="ghost" id="backBtn">돌아가기</button>'}</form>`;
+    $('#pwForm').onsubmit = async e => {
+      e.preventDefault();
+      const err = $('.dlg-err', dlg);
+      if ($('#newPw').value !== $('#newPw2').value) { err.textContent = '새 비밀번호가 서로 다릅니다.'; return; }
+      try { await api('/me/password', { method: 'POST', body: { password: $('#newPw').value, current_password: $('#curPw')?.value } }); await reopen(); }
+      catch (x) { err.textContent = x.message; }
+    };
+    if ($('#backBtn')) $('#backBtn').onclick = () => openEdit(d);
+    if ($('#logoutBtn')) $('#logoutBtn').onclick = async () => { await api('/session/logout', { method: 'POST' }); await loadMeta(); renderPlayer(m.id); dlg.close(); };
   } else {
     const max = d.bio_max;
     dlg.innerHTML = `<div class="eyebrow" style="color:#74816e">PROFILE EDIT</div><h2>${esc(m.name)} 프로필 수정</h2>
@@ -226,6 +241,7 @@ function openEdit(d) {
         <p class="hint">사진 · MBTI · 소개는 순위에 영향을 주지 않습니다.</p>
         <p class="dlg-err" role="alert"></p><p class="dlg-ok" role="status"></p>
         <button>저장하기 <span>✓</span></button><button type="button" class="ghost" data-close>닫기</button>
+        <button type="button" class="ghost" id="pwBtn">비밀번호 변경</button>
         <button type="button" class="ghost" id="logoutBtn">이 기기에서 본인 확인 해제</button>
       </form>`;
     const err = $('.dlg-err', dlg), ok = $('.dlg-ok', dlg);
@@ -255,6 +271,7 @@ function openEdit(d) {
       catch (x) { err.textContent = x.message; }
     };
     $('#logoutBtn').onclick = async () => { await api('/session/logout', { method: 'POST' }); await loadMeta(); dirty = true; dlg.close(); };
+    $('#pwBtn').onclick = () => openEdit(d, 'password');
   }
   let dirty = false;
   $('[data-close]', dlg).onclick = () => dlg.close();
@@ -400,10 +417,10 @@ async function renderAdmin() {
       <p class="muted" style="font-size:12px;line-height:1.6">‘검토 필요’는 명부와 이름이 정확히 일치하지 않는 기록입니다(예: 별명/오타 의심). 자동 병합하지 않으니 확인 후 상태를 바꾸거나 ‘병합’으로 기존 회원에 합쳐 주세요. 수정 코드는 회원 본인에게만 전달하세요(14일 유효, 1회용, 재발급 시 이전 코드와 기존 로그인은 무효).</p>
       <div class="row"><input id="memFilter" placeholder="이름 필터" value="${esc(admMemberFilter)}"></div>
       <div class="scroll"><table><thead><tr><th>이름</th><th>상태</th><th>기록</th><th>관리</th></tr></thead><tbody>
-      ${list.map(m => `<tr class="st-${m.status}"><td>${esc(m.name)}${m.aliases?.length ? `<br><span class="muted" style="font-size:11px">원본 표기: ${esc(m.aliases.join(', '))}</span>` : ''}${m.note ? `<br><span class="muted" style="font-size:11px">${esc(m.note)}</span>` : ''}</td>
+      ${list.map(m => `<tr class="st-${m.status}"><td>${esc(m.name)}${m.aliases?.length ? `<br><span class="muted" style="font-size:11px">원본 표기: ${esc(m.aliases.join(', '))}</span>` : ''}${m.note ? `<br><span class="muted" style="font-size:11px">${esc(m.note)}</span>` : ''}<br><span class="muted" style="font-size:11px">${m.has_password ? '본인 비번 설정됨' : '초기 비번 사용'}</span></td>
         <td><select data-status="${m.id}">${Object.entries(STATUS_KO).map(([k, v]) => `<option value="${k}" ${m.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
         <td>${m.score_count}</td>
-        <td style="white-space:nowrap"><button class="mini" data-code="${m.id}">수정 코드</button> <button class="mini" data-rename="${m.id}">이름</button> <button class="mini" data-merge="${m.id}">병합</button> <button class="mini danger" data-delm="${m.id}">삭제</button></td></tr>`).join('')}
+        <td style="white-space:nowrap"><button class="mini" data-resetpw="${m.id}">비번 초기화</button> <button class="mini" data-rename="${m.id}">이름</button> <button class="mini" data-merge="${m.id}">병합</button> <button class="mini danger" data-delm="${m.id}">삭제</button></td></tr>`).join('')}
       </tbody></table></div>`;
     $('#memFilter').oninput = e => { admMemberFilter = e.target.value.trim(); const pos = e.target.selectionStart; renderAdmin().then(() => { const f = $('#memFilter'); f.focus(); f.setSelectionRange(pos, pos); }); };
     $('#newMember').onsubmit = e => {
@@ -423,11 +440,9 @@ async function renderAdmin() {
         : `${m.name} 님을 삭제할까요?`;
       if (confirm(msg)) act(() => api(`/admin/members/${m.id}${m.score_count ? '?with_scores=1' : ''}`, { method: 'DELETE' }), '삭제했습니다.');
     });
-    body.querySelectorAll('[data-code]').forEach(b => b.onclick = async () => {
-      const m = memberById.get(b.dataset.code);
-      if (!confirm(`${m.name} 님의 수정 코드를 발급할까요?\n이전 코드와 기존 로그인은 무효가 됩니다.`)) return;
-      try { const r = await api(`/admin/members/${m.id}/code`, { method: 'POST' }); flash(`<b>${esc(m.name)}</b> 님 수정 코드: <span class="codebox">${esc(r.code)}</span><br><span class="muted">${new Date(r.expires_at).toLocaleDateString('ko-KR')}까지 1회 사용 가능 · 이 화면을 벗어나면 다시 볼 수 없습니다.</span>`); }
-      catch (x) { flash(esc(x.message)); }
+    body.querySelectorAll('[data-resetpw]').forEach(b => b.onclick = () => {
+      const m = memberById.get(b.dataset.resetpw);
+      if (confirm(`${m.name} 님의 비밀번호를 초기화할까요?\n공통 초기 비밀번호로 다시 들어가 새 비밀번호를 정하게 되며, 기존 로그인은 모두 해제됩니다.`)) act(() => api(`/admin/members/${m.id}/reset-password`, { method: 'POST' }), `${m.name} 님 비밀번호를 초기화했습니다.`);
     });
     body.querySelectorAll('[data-merge]').forEach(b => b.onclick = () => {
       const src = memberById.get(b.dataset.merge);
@@ -445,9 +460,11 @@ async function renderAdmin() {
       <label for="sMin">순위 반영 최소 경기수</label><input id="sMin" type="number" min="1" max="50" value="${s.min_rounds}" style="margin:9px 0 16px">
       <label for="sBio">한 줄 소개 최대 글자 수</label><input id="sBio" type="number" min="10" max="200" value="${s.bio_max}" style="margin:9px 0 16px">
       <label style="display:flex;gap:10px;align-items:center;letter-spacing:0;font-size:14px;color:#f4f1e8;margin-bottom:16px"><input id="sFormer" type="checkbox" ${s.include_former_in_ranking ? 'checked' : ''} style="width:auto;margin:0"> 탈퇴 회원도 순위·검색에 포함</label>
+      <label for="sInit">회원 공통 초기 비밀번호 ${s.initial_password_set ? '(설정됨 · 바꿀 때만 입력)' : '(미설정 — 회원 로그인 불가)'}</label><input id="sInit" type="text" minlength="4" maxlength="64" autocomplete="off" placeholder="새 초기 비밀번호" style="margin:9px 0 6px">
+      <p class="note" style="margin:0 0 16px">본인 비밀번호를 아직 정하지 않은 회원만 사용합니다. 첫 로그인 후 반드시 본인 비밀번호로 바꾸게 됩니다.</p>
       <button>저장 <span>✓</span></button></form>
       <p class="note">기본값(잠정): 최소 1경기, 소개 50자, 탈퇴 회원 순위 제외(기록은 보존). 운영진 확정 후 조정하세요.</p>`;
-    $('#setForm').onsubmit = e => { e.preventDefault(); act(() => api('/admin/settings', { method: 'PATCH', body: { min_rounds: Number($('#sMin').value), bio_max: Number($('#sBio').value), include_former_in_ranking: $('#sFormer').checked } }), '설정을 저장했습니다.'); };
+    $('#setForm').onsubmit = e => { e.preventDefault(); act(() => api('/admin/settings', { method: 'PATCH', body: { min_rounds: Number($('#sMin').value), bio_max: Number($('#sBio').value), include_former_in_ranking: $('#sFormer').checked, ...($('#sInit').value ? { member_initial_password: $('#sInit').value } : {}) } }), '설정을 저장했습니다.'); };
   }
 
   if (admTab === 'history') {
