@@ -1,4 +1,5 @@
 // 미사 단골집 전투력 측정기 — 프론트엔드 (의존성 없음, 해시 라우팅)
+import { initAlbum, renderAlbum, renderAlbumNew, renderAlbumDetail, renderAlbumEdit, renderLogin, renderProfileAlbum, albumFormDirty, clearDraft, rememberAlbumScroll, toast } from './album.js?v=20261211a';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
@@ -17,7 +18,7 @@ async function api(path, { method = 'GET', body, raw, type } = {}) {
   const headers = {};
   if (method !== 'GET') headers['x-dangol'] = '1';
   if (body !== undefined) headers['content-type'] = 'application/json';
-  if (raw) headers['content-type'] = type;
+  if (raw && type) headers['content-type'] = type; // FormData 는 브라우저가 boundary 포함해 지정
   const auth = authHeader();
   if (auth) headers['x-dangol-auth'] = auth;
   const res = await fetch(`${API}${path}`, { method, headers, body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined), credentials: 'same-origin' });
@@ -55,11 +56,24 @@ function askClubCode() {
 
 // ───────── 라우터
 const view = $('#view'), home = $('#home');
+initAlbum({ api, esc, $, view, getMeta: () => meta, loadMeta, apiUrl, photoBox });
+const pathOf = h => (h.replace(/^#/, '') || '/').split('?')[0];
+// 하단 탭(모바일)·상단 메뉴(PC)의 현재 위치 표시
+function markNav(path) {
+  let tab = 'home';
+  if (path === '/scores') tab = 'scores';
+  else if (path === '/apply') tab = 'apply';
+  else if (path.startsWith('/album')) tab = 'album';
+  else if (path === '/my' || path === '/login' || (meta?.me && path === `/player/${meta.me.id}`)) tab = 'my';
+  else if (path.startsWith('/player') || path === '/admin') tab = '';
+  document.querySelectorAll('[data-tab-key]').forEach(a => { if (a.dataset.tabKey === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+}
+let lastHash = location.hash, skipNext = false;
 async function router() {
   const hash = location.hash.replace(/^#/, '') || '/';
   const [path, qs] = hash.split('?');
   const params = new URLSearchParams(qs || '');
-  document.querySelectorAll('nav a').forEach(a => a.removeAttribute('aria-current'));
+  markNav(path);
   const isHome = path === '/' || path === '' || path === 'home';
   home.hidden = !isHome; view.hidden = isHome;
   if (!isHome) window.scrollTo(0, 0);
@@ -67,16 +81,39 @@ async function router() {
   view.innerHTML = '<div class="loading">불러오는 중…</div>';
   try {
     let m;
-    if (path === '/scores') { $('#scoreLink').setAttribute('aria-current', 'page'); await renderScores(params); }
-    else if (path === '/apply') { $('#applyLink').setAttribute('aria-current', 'page'); renderApply(); }
+    if (path === '/scores') await renderScores(params);
+    else if (path === '/apply') renderApply();
     else if ((m = path.match(/^\/player\/([\w-]+)$/))) await renderPlayer(m[1]);
     else if (path === '/admin') await renderAdmin();
+    else if (path === '/album') await renderAlbum(params);
+    else if (path === '/album/new') renderAlbumNew();
+    else if ((m = path.match(/^\/album\/([\w-]+)\/edit$/))) await renderAlbumEdit(m[1]);
+    else if ((m = path.match(/^\/album\/([\w-]+)$/))) await renderAlbumDetail(m[1]);
+    else if (path === '/login') renderLogin(params);
+    else if (path === '/my') {
+      if (!meta) await loadMeta();
+      if (!meta.me) location.replace('#/login?next=%2Fmy');
+      else { if (meta.me.must_change) pendingEdit = meta.me.id; location.replace(`#/player/${meta.me.id}`); }
+    }
     else location.hash = '#/';
   } catch (e) {
     view.innerHTML = `<div class="loading">${esc(e.message)}<br><br><a class="linkbtn" href="#/">홈으로</a></div>`;
   }
 }
-window.addEventListener('hashchange', router);
+window.addEventListener('hashchange', () => {
+  if (skipNext) { skipNext = false; return; }
+  const from = pathOf(lastHash), to = pathOf(location.hash);
+  // 작성 중인 사진 등록 화면을 벗어날 때 확인
+  if (from === '/album/new' && to !== '/album/new' && albumFormDirty()) {
+    if (!confirm('작성 중인 내용이 사라집니다. 페이지를 나갈까요?')) { skipNext = true; location.hash = lastHash; return; }
+    clearDraft();
+  }
+  if (from === '/album') rememberAlbumScroll();
+  sessionStorage.setItem('dg_from_album', from === '/album' ? '1' : '0');
+  lastHash = location.hash;
+  router();
+});
+window.addEventListener('beforeunload', e => { if (pathOf(location.hash) === '/album/new' && albumFormDirty()) { e.preventDefault(); e.returnValue = ''; } });
 
 // ───────── 홈: 이름 검색
 $('#lookup').addEventListener('submit', async e => {
@@ -158,9 +195,15 @@ async function renderPlayer(id) {
       ${[...d.records.filter(r => r.date).reverse(), ...d.records.filter(r => !r.date)].map(r => `<tr><td>${r.date ? esc(r.date.replaceAll('-', '.')) : '날짜 미상'}</td><td>${esc(r.course)}${r.type === 'screen' ? '<span class="tag">스크린</span>' : ''}</td><td>${r.strokes}</td></tr>`).join('')}
     </tbody></table>` : '<div class="chart-empty">기록 미측정</div>'}
 
+    <section class="pf-album" id="pfAlbum"></section>
+    ${d.can_edit ? `<div class="pf-my"><a class="linkbtn" href="#/album?member=${esc(m.id)}">내가 올린 게시물</a><a class="linkbtn" href="#/album/new">사진 올리기</a><button type="button" class="linkbtn" id="myLogout">로그아웃</button></div>` : ''}
+
     <p class="note">순위는 유효한 18홀 타수의 평균(낮은 순)으로 계산한 단골집 내부 랭킹이며, 코스 난이도 보정은 하지 않습니다. 필드와 스크린은 따로 집계하고 불참은 제외합니다. 같은 평균은 공동 순위이며, 날짜 미상 기록은 시즌 순위에서 빠지고 역대 순위에만 반영됩니다.</p>
   </article>`;
   $('#editBtn').onclick = () => openEdit(d);
+  renderProfileAlbum(m.id, $('#pfAlbum'), d.can_edit);
+  if ($('#myLogout')) $('#myLogout').onclick = async () => { if (!confirm('이 기기에서 로그아웃할까요?')) return; await api('/session/logout', { method: 'POST' }); await loadMeta(); toast('로그아웃했어요.'); location.hash = '#/'; };
+  markNav(location.hash.replace(/^#/, '').split('?')[0]);
   if (pendingEdit === id) { pendingEdit = null; openEdit(d); }
 }
 
@@ -360,7 +403,7 @@ async function renderAdmin() {
   }
   const st = await api('/admin/state');
   const memberById = new Map(st.members.map(m => [m.id, m]));
-  const tabs = [['rounds', '경기 기록'], ['members', '회원'], ['settings', '설정'], ['history', '변경 이력']];
+  const tabs = [['rounds', '경기 기록'], ['members', '회원'], ['settings', '설정'], ['history', '변경 이력'], ['album', '앨범']];
   view.innerHTML = `<section class="adm"><div class="eyebrow">ADMIN</div><h2>관리자</h2>
     <div class="row" style="justify-content:space-between"><span class="muted" style="font-size:12px">회원 ${st.members.length} · 경기 ${st.rounds.length} · 기록 ${st.scores.length}</span><button class="mini" id="admOut">로그아웃</button></div>
     <div class="tabs">${tabs.map(([k, l]) => `<button type="button" aria-pressed="${admTab === k}" data-tab="${k}">${l}</button>`).join('')}</div>
@@ -466,6 +509,19 @@ async function renderAdmin() {
       <button>저장 <span>✓</span></button></form>
       <p class="note">기본값(잠정): 최소 1경기, 소개 50자, 탈퇴 회원 순위 제외(기록은 보존). 운영진 확정 후 조정하세요.</p>`;
     $('#setForm').onsubmit = e => { e.preventDefault(); act(() => api('/admin/settings', { method: 'PATCH', body: { min_rounds: Number($('#sMin').value), bio_max: Number($('#sBio').value), include_former_in_ranking: $('#sFormer').checked, ...($('#sInit').value ? { member_initial_password: $('#sInit').value } : {}) } }), '설정을 저장했습니다.'); };
+  }
+
+  if (admTab === 'album') {
+    body.innerHTML = '<p class="muted">불러오는 중…</p>';
+    try {
+      const u = await api('/album/admin/usage');
+      const mb = u.bytes / 1048576;
+      body.innerHTML = `<table class="stats"><tbody>
+        <tr><td>게시물</td><td><b>${u.posts}</b></td></tr><tr><td>사진</td><td><b>${u.photos}</b></td></tr>
+        <tr><td>저장 용량 (원본+썸네일)</td><td><b>${mb < 1024 ? `${mb.toFixed(1)} MB` : `${(mb / 1024).toFixed(2)} GB`}</b></td></tr>
+        <tr><td>무료 한도 1GB 대비</td><td><b>${(mb / 10.24).toFixed(1)}%</b></td></tr></tbody></table>
+        <p class="note">관리자는 모든 게시물·댓글을 수정/삭제할 수 있습니다(각 게시물의 ··· 메뉴). 게시물을 삭제하면 사진 파일·좋아요·댓글도 함께 지워집니다.</p>`;
+    } catch (x) { body.innerHTML = `<p class="muted">${esc(x.message)}</p>`; }
   }
 
   if (admTab === 'history') {
