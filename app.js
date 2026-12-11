@@ -1,5 +1,5 @@
 // 미사 단골집 전투력 측정기 — 프론트엔드 (의존성 없음, 해시 라우팅)
-import { initAlbum, renderAlbum, renderAlbumNew, renderAlbumDetail, renderAlbumEdit, renderLogin, renderProfileAlbum, albumFormDirty, clearDraft, rememberAlbumScroll, toast } from './album.js?v=20261211a';
+import { initAlbum, renderAlbum, renderAlbumNew, renderAlbumDetail, renderAlbumEdit, renderLogin, renderProfileAlbum, albumFormDirty, clearDraft, rememberAlbumScroll, toast } from './album.js?v=20261211b';
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt1 = n => (Math.round(n * 10) / 10).toFixed(1);
@@ -68,8 +68,9 @@ function markNav(path) {
   else if (path.startsWith('/player') || path === '/admin') tab = '';
   document.querySelectorAll('[data-tab-key]').forEach(a => { if (a.dataset.tabKey === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 }
-let lastHash = location.hash, skipNext = false;
+let lastHash = location.hash, skipNext = false, routeSeq = 0;
 async function router() {
+  const seq = ++routeSeq; // 늦게 끝난 이전 화면의 결과가 현재 화면을 덮어쓰지 않도록
   const hash = location.hash.replace(/^#/, '') || '/';
   const [path, qs] = hash.split('?');
   const params = new URLSearchParams(qs || '');
@@ -97,6 +98,7 @@ async function router() {
     }
     else location.hash = '#/';
   } catch (e) {
+    if (seq !== routeSeq) return;
     view.innerHTML = `<div class="loading">${esc(e.message)}<br><br><a class="linkbtn" href="#/">홈으로</a></div>`;
   }
 }
@@ -148,8 +150,10 @@ function rankBlock(label, title, block, season, typeKo) {
 const statCells = s => s ? `<td><b>${fmt1(s.avg)}</b></td><td>${s.best}</td><td>${s.rounds}</td>` : '<td class="muted" colspan="3" style="text-align:right">미측정</td>';
 
 async function renderPlayer(id) {
+  const here = location.hash;
   if (!meta) await loadMeta();
   const d = await viewApi(`/members/${id}`);
+  if (location.hash !== here) return;
   const { member: m, season } = d;
   document.title = `${m.name} | 미사 단골집`;
   const field = d.records.filter(r => r.type === 'field'), screen = d.records.filter(r => r.type === 'screen');
@@ -345,7 +349,9 @@ async function renderScores(params) {
   const type = params.get('type') === 'screen' ? 'screen' : 'field';
   const seasons = meta.seasons[type];
   const season = params.get('season') === 'all' ? 'all' : (seasons.includes(Number(params.get('season'))) ? Number(params.get('season')) : meta.season);
+  const here = location.hash;
   const lb = await viewApi(`/leaderboard?type=${type}&season=${season}`);
+  if (location.hash !== here) return;
   document.title = '전체 스코어 | 미사 단골집';
   const typeKo = type === 'field' ? '필드' : '스크린';
   const go = (t, s) => { location.hash = `#/scores?type=${t}&season=${s}`; };

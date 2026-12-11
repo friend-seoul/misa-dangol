@@ -2,6 +2,9 @@
 let ctx; // { api, esc, $, view, getMeta, loadMeta, apiUrl, photoBox }
 export function initAlbum(c) { ctx = c; }
 
+// 비동기 응답이 오는 사이 다른 화면으로 이동했는지 확인
+const stillOn = h => location.hash === h;
+
 export const CAT = { regular: '정기라운딩', flash: '번개', screen: '스크린', daily: '일상' };
 const MAX_PHOTOS = 20;
 
@@ -153,11 +156,14 @@ export async function renderAlbum(params) {
   };
 
   if (listCache?.key === key && listCache.posts) { draw(); requestAnimationFrame(() => window.scrollTo(0, listCache.scrollY || 0)); return; }
+  const here = location.hash;
   try {
     const r = await api(`/album/posts?${new URLSearchParams({ category: cat, sort, member })}`);
+    if (!stillOn(here)) return;
     listCache = { key, posts: r.posts, more: r.more, offset: r.next_offset, filterMember: r.filter_member, scrollY: 0 };
     draw();
   } catch (x) {
+    if (!stillOn(here)) return;
     if (isLoginErr(x)) { $('.album').innerHTML = loginGate(location.hash.slice(1)); return; }
     grid.innerHTML = `<p class="muted">${esc(x.message)}</p>`;
   }
@@ -314,8 +320,10 @@ export function renderAlbumNew() {
 export async function renderAlbumDetail(id) {
   const { esc, $, view, api, photoBox } = ctx;
   let d;
+  const here = location.hash;
   try { d = await api(`/album/posts/${id}`); }
-  catch (x) { if (isLoginErr(x)) { view.innerHTML = `<section class="album">${loginGate(`/album/${id}`)}</section>`; return; } throw x; }
+  catch (x) { if (!stillOn(here)) return; if (isLoginErr(x)) { view.innerHTML = `<section class="album">${loginGate(`/album/${id}`)}</section>`; return; } throw x; }
+  if (!stillOn(here)) return;
   const { post: p, photos } = d;
   document.title = `${p.title} | 미사 단골집`;
   view.innerHTML = `<article class="al-detail">
@@ -485,8 +493,10 @@ function openFullscreen(photos, start, p) {
 export async function renderAlbumEdit(id) {
   const { esc, $, view, api } = ctx;
   let d;
+  const here = location.hash;
   try { d = await api(`/album/posts/${id}`); }
-  catch (x) { if (isLoginErr(x)) { view.innerHTML = `<section class="album">${loginGate(`/album/${id}/edit`)}</section>`; return; } throw x; }
+  catch (x) { if (!stillOn(here)) return; if (isLoginErr(x)) { view.innerHTML = `<section class="album">${loginGate(`/album/${id}/edit`)}</section>`; return; } throw x; }
+  if (!stillOn(here)) return;
   const p = d.post;
   if (!p.can_manage) { location.replace(`#/album/${id}`); return; }
   let cat = p.category;
@@ -514,6 +524,7 @@ export async function renderProfileAlbum(memberId, box, isMe) {
   box.innerHTML = `<h2 class="sec-title">함께한 순간들</h2><div class="pa-grid">${'<span class="skel"></span>'.repeat(3)}</div>`;
   try {
     const r = await api(`/album/members/${memberId}/photos`);
+    if (!box.isConnected) return;
     if (r.login_required) { box.innerHTML = `<h2 class="sec-title">함께한 순간들</h2><p class="pa-empty">사진은 회원만 볼 수 있어요. <a href="#/login?next=${encodeURIComponent(`/player/${memberId}`)}">본인 확인</a></p>`; return; }
     box.innerHTML = `<div class="pa-head"><h2 class="sec-title">함께한 순간들</h2>${r.has_posts ? `<a href="#/album?member=${esc(memberId)}">전체 보기 ${icon('right', 14)}</a>` : ''}</div>
       ${r.photos.length ? `<div class="pa-grid">${r.photos.map(ph => `<a href="#/album/${esc(ph.post_id)}"><img src="${esc(ph.url || '')}" alt="" loading="lazy" decoding="async"></a>`).join('')}</div>`
